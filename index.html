@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.5">
+    <title>දම් පාසල් කළමනාකරණය</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <style>
+        * { font-family: 'Noto Sans Sinhala', sans-serif; }
+        body { margin: 0; }
+        .sidebar-active { background-color: #FF9933 !important; color: white !important; border-radius: 0.75rem; }
+        .badge-edited { background:#FFE4CC; color:#B45F06; font-size:0.7rem; padding:0.15rem 0.5rem; border-radius:999px; display:inline-flex; align-items:center; }
+        .saffron-bg    { background-color: #FF9933; }
+        .saffron-text  { color: #FF9933; }
+        .saffron-border{ border-color: #FF9933; }
+        .modal-overlay { background: rgba(0,0,0,0.45); backdrop-filter: blur(3px); }
+        #toast { position:fixed; bottom:1.5rem; right:1.5rem; z-index:9999; min-width:220px; text-align:center; }
+        .profile-img { width:38px; height:38px; border-radius:50%; object-fit:cover; }
+        table { border-collapse:collapse; width:100%; }
+        th,td { padding:0.5rem 0.75rem; text-align:left; border-bottom:1px solid #e2e8f0; font-size:0.85rem; }
+        th { background:#fff7ed; font-weight:600; color:#92400e; white-space:nowrap; }
+        tr:hover td { background:#fffbf5; }
+        .dark th { background:#374151; color:#fcd34d; border-color:#4b5563; }
+        .dark td { border-color:#4b5563; }
+        .dark tr:hover td { background:#1f2937; }
+        input,select,textarea { background:white; }
+        .dark input,.dark select,.dark textarea { background:#374151; color:#f3f4f6; border-color:#4b5563; }
+        .badge-green { background:#dcfce7; color:#166534; padding:0.15rem 0.6rem; border-radius:999px; font-size:0.75rem; font-weight:600; }
+        .badge-red   { background:#fee2e2; color:#991b1b; padding:0.15rem 0.6rem; border-radius:999px; font-size:0.75rem; font-weight:600; }
+        .badge-blue  { background:#dbeafe; color:#1e40af; padding:0.15rem 0.6rem; border-radius:999px; font-size:0.75rem; font-weight:600; }
+    </style>
+</head>
+<body class="bg-gray-50 transition-colors duration-200">
+
+<!-- ═══════════════════════════════════════
+     FIREBASE INIT — sri-dhammananda-dharma-school
+     Firestore rules must be set to allow read/write
+     ═══════════════════════════════════════ -->
+<script>
+const firebaseConfig = {
+    apiKey:            "AIzaSyD_sy3OSM8aq5CFANcayDXlwfvfFgOtRXk",
+    authDomain:        "sri-dhammananda-dharma-school.firebaseapp.com",
+    projectId:         "sri-dhammananda-dharma-school",
+    storageBucket:     "sri-dhammananda-dharma-school.firebasestorage.app",
+    messagingSenderId: "112572628502",
+    appId:             "1:112572628502:web:5826707d05f137d7c97f37"
+};
+firebase.initializeApp(firebaseConfig);
+const db  = firebase.firestore();
+const TS  = firebase.firestore.FieldValue.serverTimestamp;  // serverTimestamp()
+const col = name => db.collection(name);
+
+/* ── Firestore write helpers (no transactions, no counters) ── */
+async function dbAdd(colName, data) {
+    const ref = await col(colName).add({ ...data, createdAt: TS() });
+    return ref.id;
+}
+async function dbSet(colName, id, data) {
+    await col(colName).doc(id).update({ ...data, updatedAt: TS() });
+}
+async function dbDel(colName, id) {
+    await col(colName).doc(id).delete();
+}
+
+/* ── Instant ID, no Firebase dependency ── */
+function makeId(prefix) {
+    return `${prefix}-${Date.now()}-${Math.floor(1000+Math.random()*9000)}`;
+}
+
+/* ── Activity log: fire-and-forget, never blocks saves ── */
+function logAct(action, details) {
+    col('activityLog').add({ action, details, user:'admin', ts: TS() }).catch(()=>{});
+}
+</script>
+
+<!-- ═══════════ LAYOUT ═══════════ -->
+<div id="app" class="flex h-screen overflow-hidden">
+
+    <!-- Mobile button -->
+    <div class="fixed top-4 left-4 z-30 md:hidden">
+        <button id="menuBtn" class="saffron-bg text-white p-3 rounded-full shadow-lg">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+            </svg>
+        </button>
+    </div>
+    <div id="overlay" class="fixed inset-0 bg-black/40 z-40 hidden md:hidden" onclick="toggleSidebar()"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="fixed md:static inset-y-0 left-0 w-64 bg-white dark:bg-gray-800 shadow-xl z-50 -translate-x-full md:translate-x-0 transition-transform duration-300 overflow-y-auto flex-shrink-0">
+        <div class="p-5 border-b dark:border-gray-700 flex items-center gap-3">
+            <div class="w-9 h-9 saffron-bg rounded-full flex items-center justify-center text-white text-lg flex-shrink-0">☸</div>
+            <span class="font-bold text-gray-800 dark:text-white text-sm leading-tight">දම් පාසල් කළමනාකරණය</span>
+        </div>
+        <nav class="p-3 space-y-1 text-sm font-medium">
+            <div class="nav-item px-3 py-2.5 flex items-center gap-3 rounded-xl cursor-pointer hover:bg-orange-50 dark:hover:bg-gray-700" data-view="dashboard">📊 <span>මුල් පිටුව</span></div>
+            <div class="nav-item px-3 py-2.5 flex items-center gap-3 rounded-xl cursor-pointer hover:bg-orange-50 dark:hover:bg-gray-700" data-view="students">👥 <span>ශිෂ්‍ය කළමනාකරණය</span></div>
+            <div class="nav-item px-3 py-2.5 flex items-center gap-3 rounded-xl cursor-pointer hover:bg-orange-50 dark:hover:bg-gray-700" data-view="teachers">🧑‍🏫 <span>ගුරු කළමනාකරණය</span></div>
+            <div class="nav-item px-3 py-2.5 flex items-center gap-3 rounded-xl cursor-pointer hover:bg-orange-50 dark:hover:bg-gray-700" data-view="attendance">📋 <span>පැමිණීම</span></div>
+            <div class="nav-item px-3 py-2.5 flex items-center gap-3 rounded-xl cursor-pointer hover:bg-orange-50 dark:hover:bg-gray-700" data-view="academic">📚 <span>අධ්‍යයන ප්‍රගතිය</span></div>
+            <div class="nav-item px-3 py-2.5 flex items-center gap-3 rounded-xl cursor-pointer hover:bg-orange-50 dark:hover:bg-gray-700" data-view="finance">💰 <span>මුදල් හා තොග</span></div>
+            <div class="nav-item px-3 py-2.5 flex items-center gap-3 rounded-xl cursor-pointer hover:bg-orange-50 dark:hover:bg-gray-700" data-view="eligibility">🎓 <span>සහතික සුදුසුකම්</span></div>
+            <div class="nav-item px-3 py-2.5 flex items-center gap-3 rounded-xl cursor-pointer hover:bg-orange-50 dark:hover:bg-gray-700" data-view="activity">📜 <span>ක්‍රියාකාරකම්</span></div>
+            <div class="px-3 py-2.5 flex items-center gap-3 rounded-xl cursor-pointer hover:bg-orange-50 dark:hover:bg-gray-700" onclick="toggleDark()">🌙 <span>අඳුරු තේමාව</span></div>
+        </nav>
+    </aside>
+
+    <!-- Main -->
+    <main class="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-4 md:p-6">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-5 gap-3">
+            <h1 id="viewTitle" class="text-2xl font-bold text-gray-800 dark:text-white">මුල් පිටුව</h1>
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+                <div class="flex items-center bg-white dark:bg-gray-800 rounded-full shadow-sm px-4 py-2 w-full sm:w-72 border dark:border-gray-600 focus-within:border-orange-400">
+                    <input id="globalSearch" type="text" placeholder="නම / අංකය සොයන්න" class="w-full outline-none text-sm bg-transparent dark:text-white">
+                    <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                </div>
+                <button onclick="toggleDark()" class="p-2 rounded-full bg-gray-200 dark:bg-gray-700 flex-shrink-0">
+                    <span id="darkIcon">🌙</span>
+                </button>
+            </div>
+        </div>
+        <div id="view" class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 md:p-6 min-h-96"></div>
+    </main>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="hidden text-white px-5 py-3 rounded-xl shadow-xl font-medium text-sm"></div>
+
+<!-- Confirm -->
+<div id="confirmModal" class="fixed inset-0 modal-overlay hidden items-center justify-center z-50" onclick="if(event.target===this)hideConfirm()">
+    <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 max-w-xs w-full mx-4 shadow-2xl">
+        <h3 id="confirmTitle" class="text-lg font-bold mb-2 dark:text-white"></h3>
+        <p  id="confirmMsg"   class="mb-5 text-gray-600 dark:text-gray-300 text-sm"></p>
+        <div class="flex justify-end gap-2">
+            <button onclick="hideConfirm()" class="px-4 py-2 border rounded-lg text-sm dark:border-gray-600 dark:text-white">අවලංගු</button>
+            <button id="confirmOk" class="saffron-bg text-white px-4 py-2 rounded-lg text-sm">හරි</button>
+        </div>
+    </div>
+</div>
+
+<!-- Spinner -->
+<div id="spinner" class="fixed inset-0 modal-overlay hidden items-center justify-center z-50">
+    <div class="bg-white dark:bg-gray-800 rounded-full p-4 shadow-xl">
+        <svg class="animate-spin h-8 w-8 text-orange-500" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+        </svg>
+    </div>
+</div>
+
+<div id="modals"></div>
+
+<!-- ═══════════════════════════════════════
+     APPLICATION LOGIC
+     ═══════════════════════════════════════ -->
+<script>
+/* ── State ── */
+let CUR_VIEW = 'dashboard';
+let SEARCH   = '';
+let DARK     = localStorage.getItem('darkMode') === 'true';
+let SEL_GRADE = null;
+let FIN_TAB   = 'transactions';
+let ACA_FILTER = '';
+let CHARTS   = {};
+let gradeList = [];
+
+/* In-memory cache */
+let C = { students:[], teachers:[], attendance:[], academics:[], finances:[], inventory:[], discipline:[], activityLog:[] };
+
+/* Active listeners */
+let UNSUBS = {};
+
+const AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='38' height='38'%3E%3Ccircle cx='19' cy='19' r='19' fill='%23FF9933'/%3E%3Ctext x='19' y='26' text-anchor='middle' fill='white' font-size='16'%3E%E2%98%B8%3C/text%3E%3C/svg%3E";
+
+if (DARK) { document.documentElement.classList.add('dark'); document.getElementById('darkIcon').textContent='☀️'; }
+
+/* ── UI helpers ── */
+let _tt;
+function toast(msg, type='ok') {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = `text-white px-5 py-3 rounded-xl shadow-xl font-medium text-sm ${type==='ok'?'bg-green-500':type==='info'?'bg-blue-500':'bg-red-500'}`;
+    clearTimeout(_tt);
+    _tt = setTimeout(()=>el.classList.add('hidden'), 3500);
+}
+
+function showConfirm(title, msg, cb) {
+    document.getElementById('confirmTitle').textContent = title;
+    document.getElementById('confirmMsg').textContent   = msg;
+    document.getElementById('confirmOk').onclick = () => { hideConfirm(); cb(); };
+    const m = document.getElementById('confirmModal');
+    m.classList.remove('hidden'); m.classList.add('flex');
+}
+window.hideConfirm = () => {
+    const m = document.getElementById('confirmModal');
+    m.classList.add('hidden'); m.classList.remove('flex');
+};
+
+let _st;
+function showSpin() {
+    const s = document.getElementById('spinner');
+    s.classList.remove('hidden'); s.classList.add('flex');
+    clearTimeout(_st); _st = setTimeout(hideSpin, 15000);
+}
+function hideSpin() {
+    clearTimeout(_st);
+    const s = document.getElementById('spinner');
+    s.classList.add('hidden'); s.classList.remove('flex');
+}
+
+function modal(html) {
+    document.getElementById('modals').innerHTML = `
+        <div class="fixed inset-0 modal-overlay flex items-center justify-center z-50 p-4" onclick="if(event.target===this)closeModal()">
+            <div class="bg-white dark:bg-gray-800 rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl">${html}</div>
+        </div>`;
+}
+window.closeModal = () => document.getElementById('modals').innerHTML = '';
+
+const V   = id => (document.getElementById(id)?.value||'').trim();
+const sel = id => document.getElementById(id)?.value || '';
+
+function chk(fields) {
+    for (const [id,name] of fields) { if (!V(id)) { toast(`${name} ඇතුළත් කරන්න`,'err'); return false; } }
+    return true;
+}
+
+function badge(r) {
+    if (!r.isEdited) return '';
+    return `<span class="badge-edited">✎ සංස්කරණය</span>`;
+}
+
+function toggleDark() {
+    DARK = !DARK; localStorage.setItem('darkMode', DARK);
+    document.documentElement.classList.toggle('dark', DARK);
+    document.getElementById('darkIcon').textContent = DARK ? '☀️' : '🌙';
+}
+window.toggleDark = toggleDark;
+
+function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('-translate-x-full');
+    document.getElementById('overlay').classList.toggle('hidden');
+}
+window.toggleSidebar = toggleSidebar;
+document.getElementById('menuBtn')?.addEventListener('click', toggleSidebar);
+
+/* ── Search ── */
+let _st2;
+document.getElementById('globalSearch').addEventListener('input', e => {
+    clearTimeout(_st2);
+    _st2 = setTimeout(() => { SEARCH = e.target.value.toLowerCase().trim(); renderView(CUR_VIEW); }, 280);
+});
+
+/* ── Export ── */
+window.exportXL = (data, name) => {
+    if (!data?.length) return toast('දත්ත නැත','err');
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), name);
+    XLSX.writeFile(wb, `${name}.xlsx`);
+};
+
+window.backupAll = async () => {
+    showSpin();
+    try {
+        const blob = new Blob([JSON.stringify(C, null, 2)], {type:'application/json'});
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = `dhamma_backup_${new Date().toISOString().slice(0,10)}.json`;
+        a.click(); toast('Backup සාර්ථකයි ✅');
+    } catch(e) { toast('Backup අසාර්ථකයි','err'); }
+    finally { hideSpin(); }
+};
+
+/* ══════════════════════════════════
+   NAVIGATION + FIRESTORE LISTENERS
+   ══════════════════════════════════ */
+const TITLES = { dashboard:'මුල් පිටුව', students:'ශිෂ්‍ය කළමනාකරණය', teachers:'ගුරු කළමනාකරණය', attendance:'පැමිණීම', academic:'අධ්‍යයන ප්‍රගතිය', finance:'මුදල් හා තොග', eligibility:'සහතික සුදුසුකම්', activity:'ක්‍රියාකාරකම් සටහන' };
+
+document.querySelectorAll('.nav-item[data-view]').forEach(el => {
+    el.addEventListener('click', () => {
+        const v = el.dataset.view;
+        document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('sidebar-active'));
+        el.classList.add('sidebar-active');
+        document.getElementById('viewTitle').textContent = TITLES[v] || '';
+        CUR_VIEW = v;
+        if (v !== 'students') SEL_GRADE = null;
+        if (window.innerWidth < 768) toggleSidebar();
+        loadView(v);
+    });
+});
+
+window.goView = v => document.querySelector(`.nav-item[data-view="${v}"]`)?.click();
+
+function detach() {
+    Object.values(UNSUBS).forEach(u => { try { u(); } catch(e){} });
+    UNSUBS = {};
+}
+
+/* Attach a Firestore onSnapshot listener and cache results */
+function listen(key, ref, cb) {
+    const unsub = ref.onSnapshot(snap => {
+        C[key] = snap.docs.map(d => ({ _id: d.id, ...d.data() }));
+        cb();
+    }, err => {
+        console.error(`Firestore [${key}] listener error:`, err.code, err.message);
+        // Show rules reminder only once
+        if (err.code === 'permission-denied') {
+            toast('Firebase Rules: read/write allow කරන්න ⚠️', 'err');
+        }
+    });
+    UNSUBS[key] = unsub;
+}
+
+function loadView(v) {
+    detach();
+    const r = () => renderView(v);
+    if (v==='dashboard') {
+        listen('students',   col('students'),   r);
+        listen('teachers',   col('teachers'),   r);
+        listen('attendance', col('attendance'), r);
+        listen('finances',   col('finances'),   r);
+    } else if (v==='students') {
+        listen('students',   col('students'),   r);
+        listen('attendance', col('attendance'), r);
+        listen('academics',  col('academics'),  r);
+    } else if (v==='teachers') {
+        listen('teachers', col('teachers'), r);
+    } else if (v==='attendance') {
+        listen('students',   col('students'),   r);
+        listen('teachers',   col('teachers'),   r);
+        listen('attendance', col('attendance'), r);
+    } else if (v==='academic') {
+        listen('students',  col('students'),  r);
+        listen('academics', col('academics'), r);
+    } else if (v==='finance') {
+        listen('finances',  col('finances'),  r);
+        listen('inventory', col('inventory'), r);
+    } else if (v==='eligibility') {
+        listen('students',   col('students'),   r);
+        listen('attendance', col('attendance'), r);
+        listen('academics',  col('academics'),  r);
+        listen('discipline', col('discipline'), r);
+    } else if (v==='activity') {
+        listen('activityLog', col('activityLog').orderBy('ts','desc').limit(200), r);
+    }
+}
+
+function renderView(v) {
+    ({ dashboard:renderDash, students:renderStudents, teachers:renderTeachers,
+       attendance:renderAttendance, academic:renderAcademic, finance:renderFinance,
+       eligibility:renderEligibility, activity:renderActivity })[v]?.();
+}
+
+/* ══════════════════
+   DASHBOARD
+   ══════════════════ */
+function renderDash() {
+    const td = new Date().toISOString().slice(0,10);
+    const pres = C.attendance.filter(a=>a.date===td&&a.status==='present').length;
+    const abs  = C.attendance.filter(a=>a.date===td&&a.status==='absent').length;
+    const inc  = C.finances.filter(f=>f.type==='income').reduce((s,f)=>s+(f.amount||0),0);
+    const exp  = C.finances.filter(f=>f.type==='expense').reduce((s,f)=>s+(f.amount||0),0);
+
+    document.getElementById('view').innerHTML = `
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div class="bg-orange-50 dark:bg-gray-700 p-4 rounded-2xl"><p class="text-xs text-gray-500 dark:text-gray-300">සිසුන්</p><p class="text-3xl font-bold text-gray-800 dark:text-white">${C.students.length}</p></div>
+            <div class="bg-orange-50 dark:bg-gray-700 p-4 rounded-2xl"><p class="text-xs text-gray-500 dark:text-gray-300">ගුරුවරු</p><p class="text-3xl font-bold text-gray-800 dark:text-white">${C.teachers.length}</p></div>
+            <div class="bg-green-50  dark:bg-gray-700 p-4 rounded-2xl"><p class="text-xs text-gray-500 dark:text-gray-300">අද පැමිණීම</p><p class="text-3xl font-bold text-green-600">${pres}</p></div>
+            <div class="bg-blue-50   dark:bg-gray-700 p-4 rounded-2xl"><p class="text-xs text-gray-500 dark:text-gray-300">ශේෂය (රු.)</p><p class="text-3xl font-bold text-blue-600">${(inc-exp).toLocaleString()}</p></div>
+        </div>
+        <div class="grid md:grid-cols-2 gap-6 mb-6">
+            <div class="border dark:border-gray-600 rounded-2xl p-4"><canvas id="cPie" height="160"></canvas></div>
+            <div class="border dark:border-gray-600 rounded-2xl p-4"><canvas id="cLine" height="160"></canvas></div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <button onclick="goView('attendance')" class="saffron-bg text-white px-4 py-2 rounded-full text-sm">📋 අද පැමිණීම</button>
+            <button onclick="goView('students')"   class="border saffron-border saffron-text px-4 py-2 rounded-full text-sm">👥 ශිෂ්‍යයන්</button>
+            <button onclick="goView('finance')"    class="border saffron-border saffron-text px-4 py-2 rounded-full text-sm">💰 මුදල්</button>
+        </div>`;
+
+    ['cPie','cLine'].forEach(id => { if (CHARTS[id]) { CHARTS[id].destroy(); delete CHARTS[id]; } });
+    CHARTS.cPie = new Chart(document.getElementById('cPie'), {
+        type:'pie', data:{ labels:['පැමිණි','නොපැමිණි'], datasets:[{ data:[pres,abs], backgroundColor:['#FF9933','#e5e7eb'] }] },
+        options:{ plugins:{ title:{ display:true, text:'අද පැමිණීම' } } }
+    });
+    const months = [...new Set(C.finances.map(f=>f.date?.slice(0,7)).filter(Boolean))].sort().slice(-6);
+    const bals   = months.map(m => { const mf=C.finances.filter(f=>f.date?.startsWith(m)); return mf.filter(f=>f.type==='income').reduce((s,f)=>s+(f.amount||0),0)-mf.filter(f=>f.type==='expense').reduce((s,f)=>s+(f.amount||0),0); });
+    CHARTS.cLine = new Chart(document.getElementById('cLine'), {
+        type:'line', data:{ labels:months.length?months:['—'], datasets:[{ label:'ශේෂය (රු.)', data:bals.length?bals:[0], borderColor:'#FF9933', backgroundColor:'rgba(255,153,51,0.1)', fill:true, tension:0.3 }] },
+        options:{ plugins:{ title:{ display:true, text:'මාසික ශේෂය' } } }
+    });
+}
+
+/* ══════════════════
+   STUDENTS
+   ══════════════════ */
+function renderStudents() {
+    if (SEARCH) { renderStudentSearch(); return; }
+    SEL_GRADE === null ? renderGradeDash() : renderGradeView(SEL_GRADE);
+}
+
+function renderGradeDash() {
+    const btn = g => `<button onclick="window.pickGrade('${g}')" class="bg-orange-100 hover:bg-orange-200 dark:bg-gray-700 dark:text-white font-bold py-3 px-4 rounded-xl">${g}</button>`;
+    document.getElementById('view').innerHTML = `
+        <h2 class="text-xl font-bold mb-5 dark:text-white">ශ්‍රේණිය තෝරන්න</h2>
+        <div class="mb-5"><h3 class="font-semibold text-orange-700 dark:text-orange-300 mb-2">ප්‍රාථමික (1–5)</h3><div class="grid grid-cols-5 gap-3">${[1,2,3,4,5].map(btn).join('')}</div></div>
+        <div class="mb-5"><h3 class="font-semibold text-orange-700 dark:text-orange-300 mb-2">කනිෂ්ඨ (6–9)</h3><div class="grid grid-cols-4 gap-3">${[6,7,8,9].map(btn).join('')}</div></div>
+        <div class="mb-5"><h3 class="font-semibold text-orange-700 dark:text-orange-300 mb-2">ජ්‍යෙෂ්ඨ (10–13)</h3><div class="grid grid-cols-4 gap-3">${[10,11,12,13].map(btn).join('')}</div></div>`;
+}
+window.pickGrade = g => { SEL_GRADE = g; renderStudents(); };
+window.chgGrade  = g => { SEL_GRADE = g; renderStudents(); };
+
+function renderGradeView(grade) {
+    const today = new Date().toISOString().slice(0,10);
+    gradeList = C.students.filter(s => String(s.grade) === String(grade));
+    const rows = gradeList.map(s => {
+        const att = C.attendance.find(a=>a.personId===s._id&&a.date===today);
+        const ico = att ? (att.status==='present'?'✅':'❌') : '⚪';
+        const aca = C.academics.filter(a=>a.studentId===s.customId||a.studentId===s._id).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+        const lat = aca[0]||{};
+        return `<tr>
+            <td><img src="${s.photo||AVATAR}" class="profile-img" onerror="this.src='${AVATAR}'"></td>
+            <td class="font-medium dark:text-white">${s.name}</td>
+            <td class="text-gray-500">${s.customId||'—'}</td>
+            <td>
+                <button onclick="quickAtt('${s._id}','student','present')" class="text-xl hover:opacity-60">✅</button>
+                <button onclick="quickAtt('${s._id}','student','absent')"  class="text-xl hover:opacity-60 ml-1">❌</button>
+                <span class="ml-1">${ico}</span>
+            </td>
+            <td class="text-center">${lat.pali??'—'}</td>
+            <td class="text-center">${lat.dhamma??'—'}</td>
+            <td>${badge(s)}</td>
+            <td class="flex gap-1 py-2 items-center">
+                <button onclick="editStudent('${s._id}')" class="text-blue-500 hover:opacity-60 text-lg" title="සංස්කරණය">✎</button>
+                <button onclick="delStudent('${s._id}')"  class="text-red-500 hover:opacity-60 text-lg"  title="මකන්න">🗑</button>
+                <button onclick="addMarks('${s.customId||s._id}')" class="text-green-600 border border-green-300 text-xs px-1 py-0.5 rounded hover:bg-green-50">+ලකුණු</button>
+            </td></tr>`;
+    }).join('');
+    const opts = [1,2,3,4,5,6,7,8,9,10,11,12,13].map(g=>`<option value="${g}" ${g==grade?'selected':''}>ශ්‍රේණිය ${g}</option>`).join('');
+    document.getElementById('view').innerHTML = `
+        <div class="flex flex-wrap justify-between items-center mb-4 gap-3">
+            <div class="flex items-center gap-3">
+                <h2 class="text-xl font-bold dark:text-white">ශ්‍රේණිය ${grade}</h2>
+                <select onchange="window.chgGrade(this.value)" class="border rounded-lg px-3 py-1.5 text-sm dark:bg-gray-700 dark:text-white">${opts}</select>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button onclick="addStudentModal('${grade}')" class="saffron-bg text-white px-3 py-1.5 rounded-full text-sm">+ ශිෂ්‍ය</button>
+                <button onclick="promoteGrade('${grade}')"    class="bg-blue-500 text-white px-3 py-1.5 rounded-full text-sm">⭐ ප්‍රවර්ධනය</button>
+                <button onclick="exportXL(gradeList,'ශ්‍රේණිය_${grade}')" class="border saffron-border saffron-text px-3 py-1.5 rounded-full text-sm">📥 Excel</button>
+                <button onclick="SEL_GRADE=null;renderStudents()" class="border border-gray-300 dark:border-gray-600 dark:text-white px-3 py-1.5 rounded-full text-sm">⬅ ආපසු</button>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table><thead><tr><th>ඡායාරූපය</th><th>නම</th><th>අංකය</th><th>පැමිණීම</th><th>පාලි</th><th>ධර්ම</th><th>සංස්කරණ</th><th>ක්‍රියා</th></tr></thead>
+            <tbody>${rows}</tbody></table>
+        </div>
+        ${gradeList.length===0?'<p class="text-center text-gray-400 mt-10">ශිෂ්‍යයෝ නැත</p>':''}`;
+}
+
+function renderStudentSearch() {
+    const fl = C.students.filter(s=>s.name?.toLowerCase().includes(SEARCH)||s.customId?.toLowerCase().includes(SEARCH));
+    document.getElementById('view').innerHTML = `
+        <h2 class="text-xl font-bold mb-4 dark:text-white">සෙවුම් ප්‍රතිඵල (${fl.length})</h2>
+        <div class="overflow-x-auto"><table><thead><tr><th>ඡායාරූපය</th><th>නම</th><th>අංකය</th><th>ශ්‍රේණිය</th><th></th></tr></thead>
+        <tbody>${fl.map(s=>`<tr>
+            <td><img src="${s.photo||AVATAR}" class="profile-img" onerror="this.src='${AVATAR}'"></td>
+            <td class="dark:text-white">${s.name}</td><td>${s.customId||'—'}</td><td>ශ්‍රේණිය ${s.grade}</td>
+            <td><button onclick="window.pickGrade('${s.grade}')" class="text-blue-500 text-xs border border-blue-300 px-2 py-1 rounded">යන්න</button></td>
+        </tr>`).join('')}</tbody></table></div>
+        ${fl.length===0?'<p class="text-center text-gray-400 mt-10">ප්‍රතිඵල නැත</p>':''}`;
+}
+
+window.addStudentModal = grade => {
+    modal(`
+        <h3 class="text-lg font-bold mb-4 dark:text-white">නව ශිෂ්‍යයා — ශ්‍රේණිය ${grade}</h3>
+        <label class="block text-xs text-gray-500 mb-1">සම්පූර්ණ නම *</label>
+        <input id="sName" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" placeholder="සම්පූර්ණ නම">
+        <input id="sGrade" type="hidden" value="${grade}">
+        <label class="block text-xs text-gray-500 mb-1">දෙමාපිය දුරකථන *</label>
+        <input id="sParent" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" placeholder="07XXXXXXXX">
+        <label class="block text-xs text-gray-500 mb-1">ඇතුළත් වූ දිනය</label>
+        <input id="sJoined" type="date" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" value="${new Date().toISOString().slice(0,10)}">
+        <label class="block text-xs text-gray-500 mb-1">සහභාගීත්ව (1–5)</label>
+        <input id="sPart" type="number" min="1" max="5" value="3" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-4 dark:text-white">
+        <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 border rounded-lg text-sm dark:border-gray-600 dark:text-white">අවලංගු</button>
+            <button onclick="saveStudent()" class="saffron-bg text-white px-4 py-2 rounded-lg text-sm font-semibold">සුරකින්න</button>
+        </div>`);
+};
+
+window.saveStudent = async () => {
+    if (!chk([['sName','නම'],['sParent','දෙමාපිය අංකය']])) return;
+    const customId = makeId('S');
+    showSpin();
+    try {
+        await dbAdd('students', {
+            customId, name: V('sName'),
+            grade: document.getElementById('sGrade')?.value||'1',
+            parentContact: V('sParent'), joinedDate: V('sJoined'),
+            participationRating: parseInt(V('sPart'))||3,
+            photo: AVATAR, isEdited: false
+        });
+        logAct('create', `ශිෂ්‍ය ${customId} "${V('sName')}"`);
+        closeModal(); toast('ශිෂ්‍යයා සාර්ථකව එකතු කරන ලදී ✅');
+    } catch(e) {
+        console.error('saveStudent:', e);
+        toast(`දෝෂය: ${e.code||e.message}`, 'err');
+    } finally { hideSpin(); }
+};
+
+window.editStudent = id => {
+    const s = C.students.find(x=>x._id===id); if (!s) return;
+    modal(`
+        <h3 class="text-lg font-bold mb-3 dark:text-white">ශිෂ්‍ය සංස්කරණය</h3>
+        <p class="text-xs text-gray-400 mb-3">ID: ${s.customId||id}</p>
+        <label class="block text-xs text-gray-500 mb-1">නම *</label>
+        <input id="eName" value="${s.name||''}" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white">
+        <label class="block text-xs text-gray-500 mb-1">ශ්‍රේණිය</label>
+        <input id="eGrade" value="${s.grade||''}" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white">
+        <label class="block text-xs text-gray-500 mb-1">දෙමාපිය දුරකථන *</label>
+        <input id="eParent" value="${s.parentContact||''}" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white">
+        <label class="block text-xs text-gray-500 mb-1">ඇතුළත් දිනය</label>
+        <input id="eJoined" type="date" value="${s.joinedDate||''}" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white">
+        <label class="block text-xs text-gray-500 mb-1">සහභාගීත්ව (1–5)</label>
+        <input id="ePart" type="number" min="1" max="5" value="${s.participationRating||3}" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-4 dark:text-white">
+        <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 border rounded-lg text-sm dark:border-gray-600 dark:text-white">අවලංගු</button>
+            <button onclick="updStudent('${id}')" class="saffron-bg text-white px-4 py-2 rounded-lg text-sm font-semibold">යාවත්කාලීන</button>
+        </div>`);
+};
+
+window.updStudent = async id => {
+    if (!chk([['eName','නම'],['eParent','දෙමාපිය']])) return;
+    showSpin();
+    try {
+        await dbSet('students', id, { name:V('eName'), grade:V('eGrade'), parentContact:V('eParent'), joinedDate:V('eJoined'), participationRating:parseInt(V('ePart'))||3, isEdited:true });
+        logAct('update', `ශිෂ්‍ය ${id}`);
+        closeModal(); toast('යාවත්කාලීන කරන ලදී ✅');
+    } catch(e) { toast(`දෝෂය: ${e.code||e.message}`,'err'); }
+    finally { hideSpin(); }
+};
+
+window.delStudent = id => {
+    const s = C.students.find(x=>x._id===id);
+    showConfirm('ශිෂ්‍ය මකන්න', `"${s?.name||id}" ස්ථිරව මකන්නද?`, async()=>{
+        showSpin();
+        try { await dbDel('students',id); logAct('delete',`ශිෂ්‍ය ${id}`); toast('මකන ලදී'); }
+        catch(e) { toast(`දෝෂය: ${e.code||e.message}`,'err'); }
+        finally { hideSpin(); }
+    });
+};
+
+window.promoteGrade = grade => {
+    const next = parseInt(grade)+1;
+    if (next>13) return toast('ශ්‍රේණිය 13 ඉක්මවිය නොහැක','err');
+    showConfirm('ශ්‍රේණිය ප්‍රවර්ධනය', `ශ්‍රේණිය ${grade} → ${next}?`, async()=>{
+        showSpin();
+        try {
+            const batch = db.batch();
+            C.students.filter(s=>String(s.grade)===String(grade)).forEach(s => {
+                batch.update(col('students').doc(s._id), { grade:String(next), isEdited:true });
+            });
+            await batch.commit();
+            SEL_GRADE = String(next);
+            logAct('promote', `ශ්‍රේණිය ${grade}→${next}`);
+            toast('ප්‍රවර්ධනය සාර්ථකයි ✅');
+        } catch(e) { toast(`දෝෂය: ${e.code||e.message}`,'err'); }
+        finally { hideSpin(); }
+    });
+};
+
+window.quickAtt = async (personId, personType, status) => {
+    const today = new Date().toISOString().slice(0,10);
+    try {
+        const snap = await col('attendance').where('personId','==',personId).where('date','==',today).get();
+        if (!snap.empty) {
+            await snap.docs[0].ref.update({ status, isEdited:true });
+        } else {
+            await col('attendance').add({ personId, personType, date:today, status, isEdited:false, createdAt:TS() });
+        }
+        toast(status==='present'?'✅ පැමිණීම සටහන් විය':'❌ නොපැමිණීම සටහන් විය');
+    } catch(e) { toast(`දෝෂය: ${e.code||e.message}`,'err'); }
+};
+
+window.addMarks = sid => {
+    modal(`
+        <h3 class="text-lg font-bold mb-4 dark:text-white">ලකුණු ඇතුළත් කිරීම</h3>
+        <p class="text-xs text-gray-400 mb-3">ශිෂ්‍ය ID: ${sid}</p>
+        <input id="aId" type="hidden" value="${sid}">
+        <label class="block text-xs text-gray-500 mb-1">වාරය</label>
+        <input id="aTerm" placeholder="2025-1" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white">
+        <label class="block text-xs text-gray-500 mb-1">දිනය</label>
+        <input id="aDate" type="date" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" value="${new Date().toISOString().slice(0,10)}">
+        <label class="block text-xs text-gray-500 mb-1">පාලි ලකුණු *</label>
+        <input id="aPali" type="number" min="0" max="100" placeholder="0–100" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white">
+        <label class="block text-xs text-gray-500 mb-1">ධර්ම ලකුණු *</label>
+        <input id="aDhamma" type="number" min="0" max="100" placeholder="0–100" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-4 dark:text-white">
+        <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 border rounded-lg text-sm dark:border-gray-600 dark:text-white">අවලංගු</button>
+            <button onclick="saveMarks()" class="saffron-bg text-white px-4 py-2 rounded-lg text-sm font-semibold">සුරකින්න</button>
+        </div>`);
+};
+
+window.saveMarks = async () => {
+    if (!chk([['aPali','පාලි'],['aDhamma','ධර්ම']])) return;
+    showSpin();
+    try {
+        await dbAdd('academics', { studentId:V('aId'), term:V('aTerm'), date:V('aDate'), pali:parseInt(V('aPali')), dhamma:parseInt(V('aDhamma')), isEdited:false });
+        logAct('create', `ලකුණු ${V('aId')}`);
+        closeModal(); toast('ලකුණු සුරකින ලදී ✅');
+    } catch(e) { toast(`දෝෂය: ${e.code||e.message}`,'err'); }
+    finally { hideSpin(); }
+};
+
+/* ══════════════════
+   TEACHERS
+   ══════════════════ */
+function renderTeachers() {
+    const list = SEARCH ? C.teachers.filter(t=>t.name?.toLowerCase().includes(SEARCH)) : C.teachers;
+    document.getElementById('view').innerHTML = `
+        <div class="flex justify-between mb-4 gap-2 flex-wrap">
+            <button onclick="addTeacherModal()" class="saffron-bg text-white px-4 py-2 rounded-full text-sm">+ නව ගුරු</button>
+            <button onclick="exportXL(C.teachers,'ගුරුවරු')" class="border saffron-border saffron-text px-4 py-2 rounded-full text-sm">📥 Excel</button>
+        </div>
+        <div class="overflow-x-auto">
+            <table><thead><tr><th>ඡායාරූපය</th><th>නම</th><th>ගුරු අංකය</th><th>සුදුසුකම්</th><th>පන්තිය</th><th>සංස්කරණ</th><th>ක්‍රියා</th></tr></thead>
+            <tbody>${list.map(t=>`<tr>
+                <td><img src="${t.photo||AVATAR}" class="profile-img" onerror="this.src='${AVATAR}'"></td>
+                <td class="font-medium dark:text-white">${t.name}</td>
+                <td class="text-gray-500">${t.customId||'—'}</td>
+                <td>${t.qualification||'—'}</td><td>${t.assignedClass||'—'}</td>
+                <td>${badge(t)}</td>
+                <td class="flex gap-1 py-2">
+                    <button onclick="editTeacherModal('${t._id}')" class="text-blue-500 hover:opacity-60 text-lg">✎</button>
+                    <button onclick="delTeacher('${t._id}')"       class="text-red-500 hover:opacity-60 text-lg">🗑</button>
+                </td></tr>`).join('')}</tbody></table>
+        </div>
+        ${list.length===0?'<p class="text-center text-gray-400 mt-10">ගුරුවරු නැත</p>':''}`;
+}
+
+window.addTeacherModal = () => {
+    modal(`
+        <h3 class="text-lg font-bold mb-4 dark:text-white">නව ගුරුවරයා</h3>
+        <label class="block text-xs text-gray-500 mb-1">නම *</label>
+        <input id="tName" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" placeholder="සම්පූර්ණ නම">
+        <label class="block text-xs text-gray-500 mb-1">සුදුසුකම්</label>
+        <input id="tQual" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" placeholder="B.A. (Pali)">
+        <label class="block text-xs text-gray-500 mb-1">පැවරූ පන්තිය</label>
+        <input id="tClass" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-4 dark:text-white" placeholder="ශ්‍රේණිය 5">
+        <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 border rounded-lg text-sm dark:border-gray-600 dark:text-white">අවලංගු</button>
+            <button onclick="saveTeacher()" class="saffron-bg text-white px-4 py-2 rounded-lg text-sm font-semibold">සුරකින්න</button>
+        </div>`);
+};
+
+window.saveTeacher = async () => {
+    if (!chk([['tName','නම']])) return;
+    const customId = makeId('T');
+    showSpin();
+    try {
+        await dbAdd('teachers', { customId, name:V('tName'), qualification:V('tQual'), assignedClass:V('tClass'), photo:AVATAR, isEdited:false });
+        logAct('create', `ගුරු ${customId} "${V('tName')}"`);
+        closeModal(); toast('ගුරුවරයා සාර්ථකව එකතු කරන ලදී ✅');
+    } catch(e) {
+        console.error('saveTeacher:', e);
+        toast(`දෝෂය: ${e.code||e.message}`,'err');
+    } finally { hideSpin(); }
+};
+
+window.editTeacherModal = id => {
+    const t = C.teachers.find(x=>x._id===id); if (!t) return;
+    modal(`
+        <h3 class="text-lg font-bold mb-3 dark:text-white">ගුරු සංස්කරණය</h3>
+        <p class="text-xs text-gray-400 mb-3">ID: ${t.customId||id}</p>
+        <label class="block text-xs text-gray-500 mb-1">නම *</label>
+        <input id="etName" value="${t.name||''}" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white">
+        <label class="block text-xs text-gray-500 mb-1">සුදුසුකම්</label>
+        <input id="etQual" value="${t.qualification||''}" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white">
+        <label class="block text-xs text-gray-500 mb-1">පන්තිය</label>
+        <input id="etClass" value="${t.assignedClass||''}" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-4 dark:text-white">
+        <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 border rounded-lg text-sm dark:border-gray-600 dark:text-white">අවලංගු</button>
+            <button onclick="updTeacher('${id}')" class="saffron-bg text-white px-4 py-2 rounded-lg text-sm font-semibold">යාවත්කාලීන</button>
+        </div>`);
+};
+
+window.updTeacher = async id => {
+    if (!chk([['etName','නම']])) return;
+    showSpin();
+    try {
+        await dbSet('teachers', id, { name:V('etName'), qualification:V('etQual'), assignedClass:V('etClass'), isEdited:true });
+        logAct('update', `ගුරු ${id}`);
+        closeModal(); toast('යාවත්කාලීන කරන ලදී ✅');
+    } catch(e) { toast(`දෝෂය: ${e.code||e.message}`,'err'); }
+    finally { hideSpin(); }
+};
+
+window.delTeacher = id => {
+    const t = C.teachers.find(x=>x._id===id);
+    showConfirm('ගුරු මකන්න', `"${t?.name||id}" ස්ථිරව මකන්නද?`, async()=>{
+        showSpin();
+        try { await dbDel('teachers',id); logAct('delete',`ගුරු ${id}`); toast('මකන ලදී'); }
+        catch(e) { toast(`දෝෂය: ${e.code||e.message}`,'err'); }
+        finally { hideSpin(); }
+    });
+};
+
+/* ══════════════════
+   ATTENDANCE
+   ══════════════════ */
+/* ATT_TAB: 'teachers' | 'students'
+   ATT_GRADE: selected grade for student tab */
+let ATT_TAB   = 'teachers';
+let ATT_GRADE = null;
+
+function renderAttendance() {
+    const today = new Date().toISOString().slice(0,10);
+    const pc = C.attendance.filter(a=>a.date===today&&a.status==='present').length;
+    const ac = C.attendance.filter(a=>a.date===today&&a.status==='absent').length;
+
+    // ── Tab bar ──
+    const tabs = `
+        <div class="flex gap-2 mb-5">
+            <button onclick="ATT_TAB='teachers';ATT_GRADE=null;renderAttendance()"
+                class="px-4 py-2 rounded-full text-sm font-medium ${ATT_TAB==='teachers'?'saffron-bg text-white':'border saffron-border saffron-text'}">
+                🧑‍🏫 ගුරු පැමිණීම
+            </button>
+            <button onclick="ATT_TAB='students';renderAttendance()"
+                class="px-4 py-2 rounded-full text-sm font-medium ${ATT_TAB==='students'?'saffron-bg text-white':'border saffron-border saffron-text'}">
+                👥 ශිෂ්‍ය පැමිණීම
+            </button>
+        </div>`;
+
+    // ── Header ──
+    const header = `
+        <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
+            <h2 class="text-lg font-bold dark:text-white">අද පැමිණීම — ${today}</h2>
+            <div class="flex gap-2">
+                <span class="badge-green">✅ ${pc}</span>
+                <span class="badge-red">❌ ${ac}</span>
+            </div>
+        </div>`;
+
+    // ════════════════════════════════
+    // TEACHERS TAB
+    // ════════════════════════════════
+    if (ATT_TAB === 'teachers') {
+        const rows = C.teachers.map(t => {
+            const r = C.attendance.find(a=>a.personId===t._id&&a.date===today);
+            const st = r
+                ? (r.status==='present'
+                    ? '<span class="badge-green">✅ පැමිණි</span>'
+                    : '<span class="badge-red">❌ නොපැමිණි</span>')
+                : '<span class="text-gray-400 text-sm">⚪ සටහන් නැත</span>';
+            const arrival   = r?.arrivalTime   ? `<span class="text-green-600 font-medium text-xs">🕐 ${r.arrivalTime}</span>`   : '<span class="text-gray-300 text-xs">—</span>';
+            const departure = r?.departureTime ? `<span class="text-blue-600 font-medium text-xs">🕔 ${r.departureTime}</span>` : '<span class="text-gray-300 text-xs">—</span>';
+            return `<tr>
+                <td><img src="${t.photo||AVATAR}" class="profile-img" onerror="this.src='${AVATAR}'"></td>
+                <td class="font-medium dark:text-white">${t.name}</td>
+                <td>${t.assignedClass||'—'}</td>
+                <td>${st}</td>
+                <td>${arrival}</td>
+                <td>${departure}</td>
+                <td>
+                    <button onclick="quickAtt('${t._id}','teacher','present')" class="text-xl hover:opacity-60" title="පැමිණි">✅</button>
+                    <button onclick="quickAtt('${t._id}','teacher','absent')"  class="text-xl hover:opacity-60 ml-1" title="නොපැමිණි">❌</button>
+                </td>
+                <td><button onclick="attModal('${t._id}','teacher')" class="text-blue-500 text-xs border border-blue-300 px-2 py-1 rounded hover:bg-blue-50">වේලාව සටහන්</button></td>
+            </tr>`;
+        }).join('');
+        document.getElementById('view').innerHTML = header + tabs + `
+            <div class="overflow-x-auto">
+                <table>
+                    <thead><tr><th>ඡායාරූපය</th><th>නම</th><th>පන්තිය</th><th>අද තත්වය</th><th>🕐 පැමිණි</th><th>🕔 පිටව ගිය</th><th>ඉක්මන් සටහන</th><th>වේලාව සටහන්</th></tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>
+            ${C.teachers.length===0?'<p class="text-center text-gray-400 mt-10">ගුරුවරු නැත</p>':''}`;
+        return;
+    }
+
+    // ════════════════════════════════
+    // STUDENTS TAB — grade selector first
+    // ════════════════════════════════
+    if (ATT_GRADE === null) {
+        // Show grade picker
+        const gradeBtn = g => {
+            const gradeStudents = C.students.filter(s=>String(s.grade)===String(g));
+            const gradeAtt = gradeStudents.filter(s=>{
+                const r=C.attendance.find(a=>a.personId===s._id&&a.date===today);
+                return r&&r.status==='present';
+            }).length;
+            const total = gradeStudents.length;
+            const pct = total>0 ? Math.round(gradeAtt/total*100) : 0;
+            const color = pct===100?'bg-green-100 border-green-300 text-green-800':pct>0?'bg-orange-100 border-orange-300 text-orange-800':'bg-gray-100 border-gray-300 text-gray-600';
+            return `<button onclick="ATT_GRADE='${g}';renderAttendance()"
+                class="flex flex-col items-center justify-center border-2 ${color} font-bold py-3 px-2 rounded-xl transition hover:opacity-80">
+                <span class="text-xl">${g}</span>
+                <span class="text-xs mt-1">${gradeAtt}/${total}</span>
+                <span class="text-xs">${pct}%</span>
+            </button>`;
+        };
+        document.getElementById('view').innerHTML = header + tabs + `
+            <h3 class="font-semibold text-gray-700 dark:text-gray-300 mb-3">ශ්‍රේණිය තෝරන්න</h3>
+            <div class="mb-5">
+                <p class="text-xs text-orange-700 dark:text-orange-300 font-semibold mb-2">ප්‍රාථමික (1–5)</p>
+                <div class="grid grid-cols-5 gap-3">${[1,2,3,4,5].map(gradeBtn).join('')}</div>
+            </div>
+            <div class="mb-5">
+                <p class="text-xs text-orange-700 dark:text-orange-300 font-semibold mb-2">කනිෂ්ඨ (6–9)</p>
+                <div class="grid grid-cols-4 gap-3">${[6,7,8,9].map(gradeBtn).join('')}</div>
+            </div>
+            <div class="mb-5">
+                <p class="text-xs text-orange-700 dark:text-orange-300 font-semibold mb-2">ජ්‍යෙෂ්ඨ (10–13)</p>
+                <div class="grid grid-cols-4 gap-3">${[10,11,12,13].map(gradeBtn).join('')}</div>
+            </div>`;
+        return;
+    }
+
+    // ── Individual grade attendance view ──
+    const gradeStudents = C.students.filter(s=>String(s.grade)===String(ATT_GRADE));
+    const gpc = gradeStudents.filter(s=>{const r=C.attendance.find(a=>a.personId===s._id&&a.date===today);return r&&r.status==='present';}).length;
+    const gac = gradeStudents.filter(s=>{const r=C.attendance.find(a=>a.personId===s._id&&a.date===today);return r&&r.status==='absent';}).length;
+
+    const opts = [1,2,3,4,5,6,7,8,9,10,11,12,13].map(g=>`<option value="${g}" ${g==ATT_GRADE?'selected':''}>ශ්‍රේණිය ${g}</option>`).join('');
+
+    const rows = gradeStudents.map(s => {
+        const r = C.attendance.find(a=>a.personId===s._id&&a.date===today);
+        const st = r
+            ? (r.status==='present'
+                ? '<span class="badge-green">✅ පැමිණි</span>'
+                : '<span class="badge-red">❌ නොපැමිණි</span>')
+            : '<span class="text-gray-400 text-sm">⚪ සටහන් නැත</span>';
+        return `<tr>
+            <td><img src="${s.photo||AVATAR}" class="profile-img" onerror="this.src='${AVATAR}'"></td>
+            <td class="font-medium dark:text-white">${s.name}</td>
+            <td class="text-gray-500 text-xs">${s.customId||'—'}</td>
+            <td>${st}</td>
+            <td>
+                <button onclick="quickAtt('${s._id}','student','present')" class="text-xl hover:opacity-60" title="පැමිණි">✅</button>
+                <button onclick="quickAtt('${s._id}','student','absent')"  class="text-xl hover:opacity-60 ml-1" title="නොපැමිණි">❌</button>
+            </td>
+            <td><button onclick="attModal('${s._id}','student')" class="text-blue-500 text-xs border border-blue-300 px-2 py-1 rounded hover:bg-blue-50">දිනය තෝරා</button></td>
+        </tr>`;
+    }).join('');
+
+    document.getElementById('view').innerHTML = header + tabs + `
+        <div class="flex flex-wrap justify-between items-center mb-3 gap-2">
+            <div class="flex items-center gap-3">
+                <h3 class="font-bold text-gray-800 dark:text-white">ශ්‍රේණිය ${ATT_GRADE}</h3>
+                <select onchange="ATT_GRADE=this.value;renderAttendance()" class="border rounded-lg px-3 py-1.5 text-sm dark:bg-gray-700 dark:text-white">${opts}</select>
+            </div>
+            <div class="flex items-center gap-2">
+                <span class="badge-green">✅ ${gpc}</span>
+                <span class="badge-red">❌ ${gac}</span>
+                <span class="text-xs text-gray-400">${gradeStudents.length} දෙනා</span>
+                <button onclick="ATT_GRADE=null;renderAttendance()" class="border border-gray-300 dark:border-gray-600 dark:text-white px-3 py-1.5 rounded-full text-sm">⬅ ශ්‍රේණිය</button>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table>
+                <thead><tr><th>ඡායාරූපය</th><th>නම</th><th>අංකය</th><th>අද තත්වය</th><th>ඉක්මන් සටහන</th><th>දිනය තෝරා</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+        ${gradeStudents.length===0?'<p class="text-center text-gray-400 mt-10">ශ්‍රේණිය '+ATT_GRADE+' හි සිසුන් නැත</p>':''}`;
+}
+
+// attModal — teachers get arrival+departure time fields; students get simple date only
+window.attModal = (pid, ptype) => {
+    const now     = new Date();
+    const today   = now.toISOString().slice(0,10);
+    const nowTime = now.toTimeString().slice(0,5); // HH:MM
+
+    if (ptype === 'teacher') {
+        // Find existing record to pre-fill times
+        const existing = C.attendance.find(a => a.personId===pid && a.date===today);
+        const preArrival   = existing?.arrivalTime   || nowTime;
+        const preDeparture = existing?.departureTime || '';
+
+        modal(`
+            <h3 class="text-lg font-bold mb-1 dark:text-white">ගුරු පැමිණීම සටහන් කරන්න</h3>
+            <p class="text-xs text-gray-400 mb-4">ID: ${pid}</p>
+
+            <label class="block text-xs text-gray-500 mb-1">දිනය</label>
+            <input id="attDate" type="date" value="${today}"
+                class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white">
+
+            <div class="grid grid-cols-2 gap-3 mb-3">
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1">🕐 පැමිණි වේලාව</label>
+                    <input id="attArrival" type="time" value="${preArrival}"
+                        class="w-full border dark:border-gray-600 p-2 rounded-lg dark:text-white">
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1">🕔 පිටව ගිය වේලාව</label>
+                    <input id="attDeparture" type="time" value="${preDeparture}"
+                        class="w-full border dark:border-gray-600 p-2 rounded-lg dark:text-white">
+                </div>
+            </div>
+
+            <label class="block text-xs text-gray-500 mb-1">සටහනක් (අවශ්‍ය නම්)</label>
+            <input id="attNote" value="${existing?.note||''}" placeholder="e.g. රෝගීව ගිය..."
+                class="w-full border dark:border-gray-600 p-2 rounded-lg mb-4 dark:text-white">
+
+            <div class="flex gap-2">
+                <button onclick="markAtt('${pid}','teacher','present')"
+                    class="flex-1 bg-green-500 text-white py-3 rounded-lg font-medium">✅ පැමිණි</button>
+                <button onclick="markAtt('${pid}','teacher','absent')"
+                    class="flex-1 bg-red-500 text-white py-3 rounded-lg font-medium">❌ නොපැමිණි</button>
+            </div>`);
+    } else {
+        // Student — date only
+        modal(`
+            <h3 class="text-lg font-bold mb-4 dark:text-white">ශිෂ්‍ය පැමිණීම සටහන් කරන්න</h3>
+            <label class="block text-xs text-gray-500 mb-1">දිනය</label>
+            <input id="attDate" type="date" value="${today}"
+                class="w-full border dark:border-gray-600 p-2 rounded-lg mb-4 dark:text-white">
+            <div class="flex gap-2">
+                <button onclick="markAtt('${pid}','student','present')"
+                    class="flex-1 bg-green-500 text-white py-3 rounded-lg font-medium">✅ පැමිණි</button>
+                <button onclick="markAtt('${pid}','student','absent')"
+                    class="flex-1 bg-red-500 text-white py-3 rounded-lg font-medium">❌ නොපැමිණි</button>
+            </div>`);
+    }
+};
+
+window.markAtt = async (pid, ptype, status) => {
+    const date      = V('attDate') || new Date().toISOString().slice(0,10);
+    const arrival   = document.getElementById('attArrival')?.value   || null;
+    const departure = document.getElementById('attDeparture')?.value || null;
+    const note      = V('attNote') || null;
+
+    // Build record — include time fields only for teachers
+    const data = {
+        status, isEdited: true,
+        ...(ptype==='teacher' && arrival   ? { arrivalTime:   arrival   } : {}),
+        ...(ptype==='teacher' && departure ? { departureTime: departure } : {}),
+        ...(ptype==='teacher' && note      ? { note: note } : {})
+    };
+
+    showSpin();
+    try {
+        const snap = await col('attendance').where('personId','==',pid).where('date','==',date).get();
+        if (!snap.empty) {
+            await snap.docs[0].ref.update(data);
+        } else {
+            await col('attendance').add({
+                personId: pid, personType: ptype, date, isEdited: false, createdAt: TS(),
+                ...data
+            });
+        }
+        const timeStr = arrival ? ` (${arrival}${departure?' – '+departure:''})` : '';
+        logAct('mark', `${ptype} ${pid}: ${status}${timeStr} — ${date}`);
+        closeModal();
+        toast('පැමිණීම සටහන් කරන ලදී ✅');
+    } catch(e) { toast(`දෝෂය: ${e.code||e.message}`, 'err'); }
+    finally { hideSpin(); }
+};
+
+/* ══════════════════
+   ACADEMIC
+   ══════════════════ */
+function renderAcademic() {
+    const fl = ACA_FILTER ? C.academics.filter(a=>a.studentId===ACA_FILTER) : C.academics;
+    const sorted = [...fl].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+    const terms = [...new Set(C.academics.map(a=>a.term).filter(Boolean))].sort();
+    document.getElementById('view').innerHTML = `
+        <div class="flex flex-wrap justify-between items-center mb-4 gap-2">
+            <h2 class="text-lg font-bold dark:text-white">අධ්‍යයන ප්‍රගතිය</h2>
+            <div class="flex gap-2 flex-wrap">
+                <select onchange="ACA_FILTER=this.value;renderAcademic()" class="border dark:border-gray-600 rounded-lg px-3 py-1.5 text-sm dark:bg-gray-700 dark:text-white">
+                    <option value="">— සියලු සිසුන් —</option>
+                    ${C.students.map(s=>`<option value="${s.customId||s._id}" ${(s.customId||s._id)===ACA_FILTER?'selected':''}>${s.name}</option>`).join('')}
+                </select>
+                <button onclick="exportXL(C.academics,'ලකුණු')" class="border saffron-border saffron-text px-3 py-1.5 rounded-full text-sm">📥 Excel</button>
+            </div>
+        </div>
+        ${terms.length?`<div class="border dark:border-gray-600 rounded-2xl p-4 mb-4"><canvas id="acaC" height="80"></canvas></div>`:''}
+        <div class="overflow-x-auto">
+            <table><thead><tr><th>නම</th><th>ශිෂ්‍ය ID</th><th>ශ්‍රේණිය</th><th>වාරය</th><th>දිනය</th><th>පාලි</th><th>ධර්ම</th><th>සාමාන්‍ය</th><th>ශ්‍රේණිය</th><th></th></tr></thead>
+            <tbody>${sorted.map(a=>{
+                const s=C.students.find(x=>x.customId===a.studentId||x._id===a.studentId);
+                const avg=((a.pali||0)+(a.dhamma||0))/2;
+                const gr=avg>=75?'🥇 A':avg>=60?'🥈 B':avg>=50?'🥉 C':'⚠️ අඩු';
+                return `<tr><td class="dark:text-white">${s?.name||a.studentId}</td><td>${a.studentId}</td><td>ශ්‍රේණිය ${s?.grade||'—'}</td><td>${a.term||'—'}</td><td>${a.date||'—'}</td><td class="text-center">${a.pali??'—'}</td><td class="text-center">${a.dhamma??'—'}</td><td class="text-center font-semibold">${isNaN(avg)?'—':avg.toFixed(1)}</td><td>${gr}</td><td><button onclick="delAcademic('${a._id}')" class="text-red-500 hover:opacity-60">🗑</button></td></tr>`;
+            }).join('')}</tbody></table>
+        </div>
+        ${sorted.length===0?'<p class="text-center text-gray-400 mt-10">ලකුණු නැත</p>':''}`;
+    if (terms.length && document.getElementById('acaC')) {
+        if (CHARTS.aca) { CHARTS.aca.destroy(); delete CHARTS.aca; }
+        const avgP=terms.map(t=>{const r=C.academics.filter(a=>a.term===t);return r.reduce((s,a)=>s+(a.pali||0),0)/(r.length||1);});
+        const avgD=terms.map(t=>{const r=C.academics.filter(a=>a.term===t);return r.reduce((s,a)=>s+(a.dhamma||0),0)/(r.length||1);});
+        CHARTS.aca = new Chart(document.getElementById('acaC'), { type:'bar', data:{ labels:terms, datasets:[{label:'පාලි',data:avgP,backgroundColor:'rgba(255,153,51,0.7)'},{label:'ධර්ම',data:avgD,backgroundColor:'rgba(59,130,246,0.7)'}] }, options:{ plugins:{title:{display:true,text:'වාරානුව සාමාන්‍ය ලකුණු'}}, scales:{y:{min:0,max:100}} } });
+    }
+}
+
+window.delAcademic = id => showConfirm('ලකුණු මකන්න','ස්ථිරව?', async()=>{
+    showSpin(); try { await dbDel('academics',id); toast('මකන ලදී'); } catch(e){toast(`දෝෂය: ${e.code}`,'err');} finally{hideSpin();}
+});
+
+/* ══════════════════
+   FINANCE
+   ══════════════════ */
+function renderFinance() {
+    const inc=C.finances.filter(f=>f.type==='income').reduce((s,f)=>s+(f.amount||0),0);
+    const exp=C.finances.filter(f=>f.type==='expense').reduce((s,f)=>s+(f.amount||0),0);
+    document.getElementById('view').innerHTML = `
+        <div class="grid grid-cols-3 gap-4 mb-4">
+            <div class="bg-green-50 dark:bg-gray-700 p-4 rounded-2xl"><p class="text-xs text-gray-500 dark:text-gray-300">ආදායම</p><p class="text-2xl font-bold text-green-600">රු.${inc.toLocaleString()}</p></div>
+            <div class="bg-red-50 dark:bg-gray-700 p-4 rounded-2xl"><p class="text-xs text-gray-500 dark:text-gray-300">වියදම</p><p class="text-2xl font-bold text-red-600">රු.${exp.toLocaleString()}</p></div>
+            <div class="bg-orange-50 dark:bg-gray-700 p-4 rounded-2xl"><p class="text-xs text-gray-500 dark:text-gray-300">ශේෂය</p><p class="text-2xl font-bold ${inc-exp>=0?'text-green-600':'text-red-600'}">රු.${(inc-exp).toLocaleString()}</p></div>
+        </div>
+        <div class="flex gap-2 mb-4">
+            <button onclick="FIN_TAB='transactions';renderFinance()" class="px-4 py-2 rounded-full text-sm ${FIN_TAB==='transactions'?'saffron-bg text-white':'border saffron-border saffron-text'}">💵 ගනු දෙනු</button>
+            <button onclick="FIN_TAB='inventory';renderFinance()"    class="px-4 py-2 rounded-full text-sm ${FIN_TAB==='inventory'?'saffron-bg text-white':'border saffron-border saffron-text'}">📦 තොග</button>
+        </div>
+        ${FIN_TAB==='transactions'?`
+        <div class="flex justify-between mb-3 gap-2">
+            <button onclick="addFinModal()" class="saffron-bg text-white px-4 py-2 rounded-full text-sm">+ ගනු දෙනු</button>
+            <button onclick="exportXL(C.finances,'ගනු_දෙනු')" class="border saffron-border saffron-text px-4 py-2 rounded-full text-sm">📥 Excel</button>
+        </div>
+        <div class="overflow-x-auto"><table><thead><tr><th>දිනය</th><th>වර්ගය</th><th>කාණ්ඩය</th><th>විස්තරය</th><th>මුදල</th><th></th></tr></thead>
+        <tbody>${[...C.finances].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(f=>`<tr><td>${f.date||'—'}</td><td>${f.type==='income'?'<span class="badge-green">ආදායම</span>':'<span class="badge-red">වියදම</span>'}</td><td>${f.category||'—'}</td><td class="dark:text-white">${f.description||'—'}</td><td class="${f.type==='income'?'text-green-600':'text-red-600'} font-semibold">රු.${(f.amount||0).toLocaleString()}</td><td><button onclick="delFin('${f._id}')" class="text-red-500">🗑</button></td></tr>`).join('')}</tbody></table></div>
+        ${C.finances.length===0?'<p class="text-center text-gray-400 mt-10">ගනු දෙනු නැත</p>':''}
+        `:`
+        <div class="flex justify-between mb-3 gap-2">
+            <button onclick="addInvModal()" class="saffron-bg text-white px-4 py-2 rounded-full text-sm">+ භාණ්ඩය</button>
+            <button onclick="exportXL(C.inventory,'තොග')" class="border saffron-border saffron-text px-4 py-2 rounded-full text-sm">📥 Excel</button>
+        </div>
+        <div class="overflow-x-auto"><table><thead><tr><th>භාණ්ඩය</th><th>ප්‍රමාණය</th><th>ඒකක</th><th>සටහන</th><th></th></tr></thead>
+        <tbody>${C.inventory.map(i=>`<tr><td class="dark:text-white">${i.name||'—'}</td><td class="text-center">${i.quantity??'—'}</td><td>${i.unit||'—'}</td><td>${i.notes||'—'}</td><td><button onclick="delInv('${i._id}')" class="text-red-500">🗑</button></td></tr>`).join('')}</tbody></table></div>
+        ${C.inventory.length===0?'<p class="text-center text-gray-400 mt-10">තොග නැත</p>':''}
+        `}`;
+}
+
+window.addFinModal = () => modal(`
+    <h3 class="text-lg font-bold mb-4 dark:text-white">නව ගනු දෙනු</h3>
+    <label class="block text-xs text-gray-500 mb-1">වර්ගය *</label>
+    <select id="fType" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white"><option value="income">ආදායම</option><option value="expense">වියදම</option></select>
+    <label class="block text-xs text-gray-500 mb-1">කාණ්ඩය</label>
+    <input id="fCat" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" placeholder="ශිෂ්‍ය ගාස්තු...">
+    <label class="block text-xs text-gray-500 mb-1">විස්තරය</label>
+    <input id="fDesc" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" placeholder="විස්තරය">
+    <label class="block text-xs text-gray-500 mb-1">මුදල (රු.) *</label>
+    <input id="fAmt" type="number" min="0" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" placeholder="0.00">
+    <label class="block text-xs text-gray-500 mb-1">දිනය *</label>
+    <input id="fDate" type="date" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-4 dark:text-white" value="${new Date().toISOString().slice(0,10)}">
+    <div class="flex justify-end gap-2">
+        <button onclick="closeModal()" class="px-4 py-2 border rounded-lg text-sm dark:border-gray-600 dark:text-white">අවලංගු</button>
+        <button onclick="saveFin()" class="saffron-bg text-white px-4 py-2 rounded-lg text-sm font-semibold">සුරකින්න</button>
+    </div>`);
+
+window.saveFin = async () => {
+    if (!chk([['fAmt','මුදල'],['fDate','දිනය']])) return;
+    showSpin();
+    try {
+        await dbAdd('finances', { type:sel('fType'), category:V('fCat'), description:V('fDesc'), amount:parseFloat(V('fAmt'))||0, date:V('fDate') });
+        logAct('create', `ගනු දෙනු රු.${V('fAmt')}`);
+        closeModal(); toast('ගනු දෙනු සටහන් කරන ලදී ✅');
+    } catch(e) { toast(`දෝෂය: ${e.code||e.message}`,'err'); }
+    finally { hideSpin(); }
+};
+
+window.delFin = id => showConfirm('ගනු දෙනු මකන්න','ස්ථිරව?', async()=>{
+    showSpin(); try { await dbDel('finances',id); toast('මකන ලදී'); } catch(e){toast(`දෝෂය: ${e.code}`,'err');} finally{hideSpin();}
+});
+
+window.addInvModal = () => modal(`
+    <h3 class="text-lg font-bold mb-4 dark:text-white">නව භාණ්ඩය</h3>
+    <label class="block text-xs text-gray-500 mb-1">නාමය *</label>
+    <input id="iName" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" placeholder="භාණ්ඩ නාමය">
+    <label class="block text-xs text-gray-500 mb-1">ප්‍රමාණය *</label>
+    <input id="iQty" type="number" min="0" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" placeholder="0">
+    <label class="block text-xs text-gray-500 mb-1">ඒකක</label>
+    <input id="iUnit" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-3 dark:text-white" placeholder="kg, කොටස්...">
+    <label class="block text-xs text-gray-500 mb-1">සටහන</label>
+    <input id="iNotes" class="w-full border dark:border-gray-600 p-2 rounded-lg mb-4 dark:text-white">
+    <div class="flex justify-end gap-2">
+        <button onclick="closeModal()" class="px-4 py-2 border rounded-lg text-sm dark:border-gray-600 dark:text-white">අවලංගු</button>
+        <button onclick="saveInv()" class="saffron-bg text-white px-4 py-2 rounded-lg text-sm font-semibold">සුරකින්න</button>
+    </div>`);
+
+window.saveInv = async () => {
+    if (!chk([['iName','නාමය'],['iQty','ප්‍රමාණය']])) return;
+    showSpin();
+    try {
+        await dbAdd('inventory', { name:V('iName'), quantity:parseFloat(V('iQty'))||0, unit:V('iUnit'), notes:V('iNotes') });
+        logAct('create', `තොග "${V('iName')}"`);
+        closeModal(); toast('භාණ්ඩය එකතු කරන ලදී ✅');
+    } catch(e) { toast(`දෝෂය: ${e.code||e.message}`,'err'); }
+    finally { hideSpin(); }
+};
+
+window.delInv = id => showConfirm('භාණ්ඩ මකන්න','ස්ථිරව?', async()=>{
+    showSpin(); try { await dbDel('inventory',id); toast('මකන ලදී'); } catch(e){toast(`දෝෂය: ${e.code}`,'err');} finally{hideSpin();}
+});
+
+/* ══════════════════
+   ELIGIBILITY
+   ══════════════════ */
+function renderEligibility() {
+    const rows = C.students.map(s=>{
+        const att=C.attendance.filter(a=>a.personId===s._id);
+        const pr=att.filter(a=>a.status==='present').length;
+        const rate=att.length?Math.round(pr/att.length*100):null;
+        const aca=C.academics.filter(a=>a.studentId===s.customId||a.studentId===s._id);
+        const avg=aca.length?Math.round(aca.reduce((x,a)=>x+((a.pali||0)+(a.dhamma||0))/2,0)/aca.length):null;
+        const disc=C.discipline.filter(d=>d.studentId===s.customId&&d.severity==='serious');
+        const ok=rate!==null&&rate>=80&&avg!==null&&avg>=50&&disc.length===0;
+        return `<tr><td class="dark:text-white">${s.name}</td><td>${s.customId||'—'}</td><td>ශ්‍රේණිය ${s.grade}</td><td class="${rate===null?'text-gray-400':rate>=80?'text-green-600':'text-red-600'} text-center font-semibold">${rate!==null?rate+'%':'—'}</td><td class="${avg===null?'text-gray-400':avg>=50?'text-green-600':'text-red-600'} text-center font-semibold">${avg!==null?avg:'—'}</td><td class="text-center">${disc.length===0?'✅':'❌'}</td><td class="text-center">${ok?'<span class="badge-green">✅ සුදුසු</span>':'<span class="badge-red">❌ සුදුසු නොවේ</span>'}</td></tr>`;
+    }).join('');
+    const elig=C.students.filter(s=>{const att=C.attendance.filter(a=>a.personId===s._id);const r=att.length?att.filter(a=>a.status==='present').length/att.length*100:0;const ac=C.academics.filter(a=>a.studentId===s.customId||a.studentId===s._id);const av=ac.length?ac.reduce((x,a)=>x+((a.pali||0)+(a.dhamma||0))/2,0)/ac.length:0;return r>=80&&av>=50&&C.discipline.filter(d=>d.studentId===s.customId&&d.severity==='serious').length===0;}).length;
+    document.getElementById('view').innerHTML = `
+        <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
+            <h2 class="text-lg font-bold dark:text-white">සහතික සුදුසුකම්</h2>
+            <div class="flex gap-2"><span class="badge-green">✅ ${elig}</span><span class="badge-red">❌ ${C.students.length-elig}</span></div>
+        </div>
+        <div class="bg-orange-50 dark:bg-gray-700 rounded-xl p-3 mb-4 text-xs dark:text-gray-300"><strong>නිර්ණය:</strong> පැමිණීම ≥ 80% | සාමාන්‍ය ≥ 50 | බරපතළ ගැටළු නැත</div>
+        <div class="overflow-x-auto"><table><thead><tr><th>නම</th><th>ID</th><th>ශ්‍රේණිය</th><th>පැමිණීම%</th><th>සාමාන්‍ය</th><th>ආචාරධර්ම</th><th>සුදුසුකම</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+        ${C.students.length===0?'<p class="text-center text-gray-400 mt-10">සිසුන් නැත</p>':''}`;
+}
+
+/* ══════════════════
+   ACTIVITY
+   ══════════════════ */
+function renderActivity() {
+    const sorted=[...C.activityLog].sort((a,b)=>(b.ts?.seconds||b.ts||0)-(a.ts?.seconds||a.ts||0));
+    document.getElementById('view').innerHTML = `
+        <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
+            <h2 class="text-lg font-bold dark:text-white">ක්‍රියාකාරකම් සටහන</h2>
+            <button onclick="backupAll()" class="saffron-bg text-white px-4 py-2 rounded-full text-sm">📥 Backup</button>
+        </div>
+        <div class="overflow-x-auto"><table><thead><tr><th>වේලාව</th><th>ක්‍රියාව</th><th>විස්තර</th><th>පරිශීලක</th></tr></thead>
+        <tbody>${sorted.map(l=>`<tr><td class="text-xs text-gray-500">${new Date((l.ts?.seconds?l.ts.seconds*1000:l.ts)||0).toLocaleString('si')}</td><td><span class="badge-blue">${l.action||'—'}</span></td><td class="dark:text-white">${l.details||'—'}</td><td class="text-gray-400">${l.user||'—'}</td></tr>`).join('')}</tbody></table></div>
+        ${sorted.length===0?'<p class="text-center text-gray-400 mt-10">ක්‍රියාකාරකම් නැත</p>':''}`;
+}
+
+/* ══════════════
+   INIT
+   ══════════════ */
+document.querySelector('.nav-item[data-view="dashboard"]')?.classList.add('sidebar-active');
+loadView('dashboard');
+</script>
+</body>
+</html>
